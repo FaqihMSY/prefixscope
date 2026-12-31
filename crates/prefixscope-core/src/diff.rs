@@ -131,7 +131,7 @@ impl PrefixDiffEngine {
         let (ttl_expired, survived_cached_tokens) = if partial_has_hidden_cache {
             let expired = prev_cacheable_tokens > 0
                 && effective_ttl.is_some_and(|ttl| ttl > 0 && elapsed_secs > ttl)
-                && !curr.usage.is_some_and(|u| u.cache_read_tokens > 0);
+                && curr.usage.is_none_or(|u| u.cache_read_tokens == 0);
             let survived = if expired {
                 0
             } else if seg_diff.divergence.is_none() {
