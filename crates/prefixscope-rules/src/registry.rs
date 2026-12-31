@@ -3,7 +3,8 @@ use prefixscope_core::RuleFinding;
 use crate::{
     CacheRule, Ps001VolatileTimestamp, Ps002ToolOrder, Ps003MidSessionToolShift,
     Ps004DynamicPrepend, Ps005HistoryMutation, Ps006TtlExpiry, Ps007BreakpointMisaligned,
-    Ps008DestructiveCompaction, TurnDiffContext,
+    Ps008DestructiveCompaction, Ps009ToolDescriptionDrift, Ps010MissingCacheControl,
+    Ps011ModelSwitch, Ps012UnsortedListInSystem, Ps013VolatileCacheKey, TurnDiffContext,
 };
 
 /// Registry that executes all configured `CacheRule`s (`PS001`..`PS008`) on a turn diff context.
@@ -36,6 +37,11 @@ impl RuleRegistry {
         reg.register(Box::new(Ps006TtlExpiry));
         reg.register(Box::new(Ps007BreakpointMisaligned));
         reg.register(Box::new(Ps008DestructiveCompaction));
+        reg.register(Box::new(Ps009ToolDescriptionDrift));
+        reg.register(Box::new(Ps010MissingCacheControl));
+        reg.register(Box::new(Ps011ModelSwitch));
+        reg.register(Box::new(Ps012UnsortedListInSystem));
+        reg.register(Box::new(Ps013VolatileCacheKey));
         reg
     }
 

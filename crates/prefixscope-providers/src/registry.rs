@@ -4,7 +4,8 @@ use prefixscope_core::NormalizedTurn;
 use serde_json::Value;
 
 use crate::{
-    AnthropicProvider, GeminiProvider, OpenAiProvider, ProviderSpec, VllmProvider,
+    AnthropicProvider, AzureOpenAiProvider, BedrockProvider, DashscopeProvider, DeepSeekProvider,
+    GeminiProvider, OpenAiProvider, ProviderSpec, VllmProvider, XaiProvider,
     extract_model_from_path,
 };
 
@@ -41,6 +42,11 @@ impl ProviderRegistry {
         let mut reg = Self::empty();
         reg.register(Box::new(AnthropicProvider));
         reg.register(Box::new(GeminiProvider));
+        reg.register(Box::new(BedrockProvider));
+        reg.register(Box::new(DeepSeekProvider));
+        reg.register(Box::new(DashscopeProvider));
+        reg.register(Box::new(XaiProvider));
+        reg.register(Box::new(AzureOpenAiProvider));
         reg.register(Box::new(VllmProvider::new(kv_block_size)));
         reg.register(Box::new(OpenAiProvider));
         reg
@@ -56,7 +62,6 @@ impl ProviderRegistry {
     pub fn get(&self, id: &str) -> Option<&dyn ProviderSpec> {
         let target = match id.to_ascii_lowercase().as_str() {
             "sglang" => "vllm",
-            "deepseek" => "openai",
             _ => id,
         };
         self.providers

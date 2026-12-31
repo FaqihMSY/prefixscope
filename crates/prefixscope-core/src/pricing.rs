@@ -116,6 +116,15 @@ impl PricingTable {
             deepseek("deepseek-chat", 0.27, 0.07, 1.10),
             deepseek("deepseek-r1", 0.55, 0.14, 2.19),
             deepseek("deepseek-reasoner", 0.55, 0.14, 2.19),
+            // --- Native OpenAI-compatible and managed-provider routes ---
+            provider_pricing("xai", "grok-4", 3.0, 0.75, 15.0),
+            provider_pricing("xai", "grok-3", 3.0, 0.75, 15.0),
+            provider_pricing("dashscope", "qwen-max", 1.60, 0.40, 6.40),
+            provider_pricing("dashscope", "qwen-plus", 0.80, 0.20, 2.00),
+            provider_pricing("dashscope", "kimi", 0.60, 0.10, 2.50),
+            provider_pricing("bedrock", "amazon.nova", 0.80, 0.08, 3.20),
+            provider_pricing("bedrock", "anthropic.claude", 3.00, 0.30, 15.00),
+            provider_pricing("azure-openai", "gpt-4o", 2.50, 1.25, 10.00),
         ];
 
         // Sort longest pattern first so specific variants (e.g. `gpt-4o-mini`, `claude-opus-4-5`)
@@ -241,6 +250,24 @@ fn deepseek(pattern: &str, input: f64, cache_read: f64, output: f64) -> ModelPri
     ModelPricing {
         model_pattern: pattern.to_string(),
         provider: "deepseek".to_string(),
+        input_per_million_usd: input,
+        cache_read_per_million_usd: cache_read,
+        cache_write_per_million_usd: input,
+        cache_write_1h_per_million_usd: None,
+        output_per_million_usd: output,
+    }
+}
+
+fn provider_pricing(
+    provider: &str,
+    pattern: &str,
+    input: f64,
+    cache_read: f64,
+    output: f64,
+) -> ModelPricing {
+    ModelPricing {
+        model_pattern: pattern.to_string(),
+        provider: provider.to_string(),
         input_per_million_usd: input,
         cache_read_per_million_usd: cache_read,
         cache_write_per_million_usd: input,

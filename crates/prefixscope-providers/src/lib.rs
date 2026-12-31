@@ -1,18 +1,28 @@
 pub mod anthropic;
+pub mod azure_openai;
+pub mod bedrock;
+pub mod dashscope;
+pub mod deepseek;
 pub mod gemini;
 pub mod openai;
 pub mod registry;
 pub mod vllm;
+pub mod xai;
 
 use http::HeaderMap;
 use prefixscope_core::{BlockAlignment, CacheBreakpoint, CacheUsage, PrefixSegment};
 use serde_json::Value;
 
 pub use anthropic::AnthropicProvider;
+pub use azure_openai::AzureOpenAiProvider;
+pub use bedrock::BedrockProvider;
+pub use dashscope::DashscopeProvider;
+pub use deepseek::DeepSeekProvider;
 pub use gemini::{GeminiProvider, extract_model_from_path};
 pub use openai::OpenAiProvider;
 pub use registry::{ProviderRegistry, build_normalized_turn, build_normalized_turn_with_path};
 pub use vllm::VllmProvider;
+pub use xai::XaiProvider;
 
 /// Provider-specific KV-cache semantics for extracting prefix segments, modeling block boundaries,
 /// reading explicit cache breakpoints, and parsing response usage metadata.
