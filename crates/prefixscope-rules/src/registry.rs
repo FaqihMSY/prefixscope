@@ -25,7 +25,7 @@ impl RuleRegistry {
         Self { rules: Vec::new() }
     }
 
-    /// Creates the built-in registry containing all 8 rules (`PS001`..`PS008`).
+    /// Creates the built-in registry containing all 13 rules (`PS001`..`PS013`).
     #[must_use]
     pub fn default_registry() -> Self {
         let mut reg = Self::empty();

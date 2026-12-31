@@ -218,7 +218,7 @@ fn sarif_renderer_outputs_valid_sarif_2_1_0_schema_with_locations_and_rules() {
         run["tool"]["driver"]["rules"][0]["helpUri"],
         "https://github.com/FaqihMSY/prefixscope#ps001"
     );
-    assert_eq!(run["tool"]["driver"]["rules"].as_array().unwrap().len(), 8);
+    assert_eq!(run["tool"]["driver"]["rules"].as_array().unwrap().len(), 13);
 
     let results = run["results"].as_array().unwrap();
     assert_eq!(results.len(), 2);
