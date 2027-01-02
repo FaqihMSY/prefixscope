@@ -864,3 +864,132 @@ fn regression_offline_loader_evaluates_rules_unconditionally_on_intact_prefix_tu
         default_sessions[0].findings_by_code
     );
 }
+
+#[test]
+fn production_audit_paths_detects_ps012_and_ps013_with_exact_values() {
+    let tmp = test_tmp_dir("ps012-ps013-prod");
+    let trace_file = tmp.join("ps012_ps013.jsonl");
+    let base_ts = Utc.with_ymd_and_hms(2026, 12, 31, 10, 0, 0).unwrap();
+    let stable_sys = "You are a deterministic assistant with large stable context. ".repeat(90);
+
+    let raw_key_0 = "opaque-routing-salt-aaa";
+    let raw_key_1 = "opaque-routing-salt-bbb";
+
+    let records = [
+        json!({
+            "schema": "prefixscope-trace-v1",
+            "session_id": "sess-ps012",
+            "turn_index": 0,
+            "timestamp": base_ts,
+            "provider": "anthropic",
+            "model": "claude-sonnet-4-5",
+            "path": "/v1/messages",
+            "request": {
+                "model": "claude-sonnet-4-5",
+                "system": format!("{stable_sys}\n- mcp://550e8400-e29b-41d4-a716-446655440000\n- mcp://6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
+                "messages": [{"role": "user", "content": "turn 0"}]
+            }
+        }),
+        json!({
+            "schema": "prefixscope-trace-v1",
+            "session_id": "sess-ps012",
+            "turn_index": 1,
+            "timestamp": base_ts + Duration::seconds(5),
+            "provider": "anthropic",
+            "model": "claude-sonnet-4-5",
+            "path": "/v1/messages",
+            "request": {
+                "model": "claude-sonnet-4-5",
+                "system": format!("{stable_sys}\n- mcp://6ba7b810-9dad-11d1-80b4-00c04fd430c8\n- mcp://550e8400-e29b-41d4-a716-446655440000"),
+                "messages": [
+                    {"role": "user", "content": "turn 0"},
+                    {"role": "assistant", "content": "ok"},
+                    {"role": "user", "content": "turn 1"}
+                ]
+            }
+        }),
+        json!({
+            "schema": "prefixscope-trace-v1",
+            "session_id": "sess-ps013",
+            "turn_index": 0,
+            "timestamp": base_ts,
+            "provider": "openai",
+            "model": "gpt-4o",
+            "path": "/v1/chat/completions",
+            "request": {
+                "model": "gpt-4o",
+                "prompt_cache_key": raw_key_0,
+                "messages": [
+                    {"role": "system", "content": stable_sys},
+                    {"role": "user", "content": "turn 0"}
+                ]
+            }
+        }),
+        json!({
+            "schema": "prefixscope-trace-v1",
+            "session_id": "sess-ps013",
+            "turn_index": 1,
+            "timestamp": base_ts + Duration::seconds(5),
+            "provider": "openai",
+            "model": "gpt-4o",
+            "path": "/v1/chat/completions",
+            "request": {
+                "model": "gpt-4o",
+                "prompt_cache_key": raw_key_1,
+                "messages": [
+                    {"role": "system", "content": stable_sys},
+                    {"role": "user", "content": "turn 0"},
+                    {"role": "assistant", "content": "ok"},
+                    {"role": "user", "content": "turn 1"}
+                ]
+            }
+        }),
+    ];
+
+    let payload = records
+        .iter()
+        .map(|rec| serde_json::to_string(rec).expect("serialize"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&trace_file, payload).expect("write jsonl");
+
+    let batch =
+        audit_paths(std::slice::from_ref(&trace_file), &AuditOptions::default()).expect("audit");
+    let s12 = batch
+        .sessions
+        .iter()
+        .find(|s| s.session_id == "sess-ps012")
+        .expect("sess-ps012");
+    let f12 = s12.turns[1]
+        .findings
+        .iter()
+        .find(|f| f.rule_code == "PS012")
+        .expect("PS012 must fire through audit_paths");
+    assert_eq!(f12.json_path, "$.system");
+    assert!(f12.estimated_wasted_tokens > 0);
+    assert!(
+        s12.turns[1]
+            .findings
+            .iter()
+            .all(|f| f.rule_code != "PS001" && f.rule_code != "PS004"),
+        "must not double-fire PS001/PS004 alongside PS012: {:?}",
+        s12.turns[1].findings
+    );
+
+    let s13 = batch
+        .sessions
+        .iter()
+        .find(|s| s.session_id == "sess-ps013")
+        .expect("sess-ps013");
+    let f13 = s13.turns[1]
+        .findings
+        .iter()
+        .find(|f| f.rule_code == "PS013")
+        .expect("PS013 must fire through audit_paths");
+    assert_eq!(f13.json_path, "$.prompt_cache_key");
+    assert!(f13.estimated_wasted_tokens > 0);
+    assert!(!f13.explanation.contains(raw_key_0));
+    assert!(!f13.explanation.contains(raw_key_1));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

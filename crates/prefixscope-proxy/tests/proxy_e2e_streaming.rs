@@ -1032,3 +1032,137 @@ async fn regression_h10_large_3mib_sse_stream_captures_tail_usage_in_bounded_mem
     assert_eq!(anth_u.cache_read_tokens, 3200);
     assert_eq!(anth_u.output_tokens, 7777);
 }
+
+#[tokio::test]
+async fn proxy_e2e_openai_rotating_prompt_cache_key_triggers_ps013_without_leaking_key() {
+    let (mock_url, _state, mock_tx) = start_mock_upstream().await;
+    let trace_path = test_trace_path("ps013_openai_live.jsonl");
+    let hash_only_trace = test_trace_path("ps013_openai_hash_only.jsonl");
+
+    let key0 = "tenant-alpha-nonce-0001";
+    let key1 = "tenant-alpha-nonce-0002";
+    let sys_prompt =
+        "You are a deterministic OpenAI agent with a large stable system prompt. ".repeat(120);
+
+    // 1. Standard OpenAI client traffic WITHOUT explicit session headers must stay in `"default"`
+    //    so PS013 fires in live proxy AND offline `audit_paths` without leaking raw keys into `session_id` or findings.
+    let proxy = start_proxy(ProxyConfig {
+        bind_addr: "127.0.0.1:0".to_string(),
+        upstream_url: Some(mock_url.clone()),
+        trace_out: Some(trace_path.clone()),
+        ..ProxyConfig::default()
+    })
+    .await
+    .expect("start proxy");
+
+    let client = reqwest::Client::new();
+    for (idx, pck) in [key0, key1].iter().enumerate() {
+        let mut messages = vec![json!({"role": "system", "content": sys_prompt})];
+        messages.push(json!({"role": "user", "content": "Turn 0"}));
+        if idx == 1 {
+            messages.push(json!({"role": "assistant", "content": "ok"}));
+            messages.push(json!({"role": "user", "content": "Turn 1"}));
+        }
+        let resp = client
+            .post(format!("{}/v1/chat/completions", proxy.url()))
+            .json(&json!({
+                "model": "gpt-4o",
+                "stream": true,
+                "prompt_cache_key": pck,
+                "messages": messages,
+            }))
+            .send()
+            .await
+            .expect("send openai turn");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let _ = resp.bytes().await.expect("bytes");
+    }
+
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    let sessions = proxy.snapshot_sessions().await;
+    proxy.shutdown().await.expect("shutdown");
+
+    assert_eq!(
+        sessions.len(),
+        1,
+        "rotating prompt_cache_key without session header must not fragment sessions: {sessions:?}"
+    );
+    let sess = &sessions[0];
+    assert_eq!(sess.session_id, "default");
+    assert_eq!(sess.total_turns, 2);
+    let ps13 = sess.turns[1]
+        .findings
+        .iter()
+        .find(|f| f.rule_code == "PS013")
+        .expect("live proxy must trigger PS013 on rotating OpenAI prompt_cache_key");
+    assert_eq!(ps13.json_path, "$.prompt_cache_key");
+    assert!(ps13.estimated_wasted_tokens > 0);
+    for secret_key in [key0, key1] {
+        assert!(!sess.session_id.contains(secret_key));
+        assert!(!ps13.explanation.contains(secret_key));
+        assert!(!ps13.remediation.contains(secret_key));
+    }
+
+    // Re-audit recorded trace via offline production entrypoint `audit_paths`.
+    let offline = audit_paths(std::slice::from_ref(&trace_path), &AuditOptions::default())
+        .expect("offline audit");
+    assert_eq!(offline.sessions.len(), 1);
+    assert_eq!(offline.sessions[0].session_id, "default");
+    let offline_ps13 = offline.sessions[0].turns[1]
+        .findings
+        .iter()
+        .find(|f| f.rule_code == "PS013")
+        .expect("offline audit_paths must reproduce PS013");
+    assert_eq!(offline_ps13.json_path, "$.prompt_cache_key");
+    assert!(offline_ps13.estimated_wasted_tokens > 0);
+
+    // 2. Hash-only mode must NEVER persist raw `prompt_cache_key` into `session_id` or disk JSONL.
+    let hash_proxy = start_proxy(ProxyConfig {
+        bind_addr: "127.0.0.1:0".to_string(),
+        upstream_url: Some(mock_url),
+        hash_only: true,
+        trace_out: Some(hash_only_trace.clone()),
+        ..ProxyConfig::default()
+    })
+    .await
+    .expect("start hash-only proxy");
+
+    let secret0 = "PRIVATE_TENANT_CACHE_KEY_9991";
+    let secret1 = "PRIVATE_TENANT_CACHE_KEY_9992";
+    for pck in [secret0, secret1] {
+        let resp = client
+            .post(format!("{}/v1/chat/completions", hash_proxy.url()))
+            .json(&json!({
+                "model": "gpt-4o",
+                "stream": true,
+                "prompt_cache_key": pck,
+                "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": "hi"}],
+            }))
+            .send()
+            .await
+            .expect("send hash-only openai turn");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let _ = resp.bytes().await.expect("bytes");
+    }
+
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    let hash_sessions = hash_proxy.snapshot_sessions().await;
+    hash_proxy.shutdown().await.expect("shutdown hash proxy");
+    let _ = mock_tx.send(());
+
+    assert_eq!(hash_sessions.len(), 1);
+    assert_eq!(hash_sessions[0].session_id, "default");
+    assert!(
+        hash_sessions[0].turns[1]
+            .findings
+            .iter()
+            .all(|f| f.rule_code != "PS013"),
+        "hash-only must not false-fire PS013"
+    );
+    let disk_hash_only = fs::read_to_string(&hash_only_trace).expect("read hash-only trace");
+    assert!(!disk_hash_only.contains(secret0));
+    assert!(!disk_hash_only.contains(secret1));
+
+    let _ = fs::remove_file(&trace_path);
+    let _ = fs::remove_file(&hash_only_trace);
+}

@@ -27,7 +27,7 @@ impl CacheRule for Ps013VolatileCacheKey {
         let curr = ctx.curr_turn;
         if prev.session_id != curr.session_id
             || prev.provider != curr.provider
-            || prev.model != curr.model
+            || prev.model.trim() != curr.model.trim()
         {
             return None;
         }

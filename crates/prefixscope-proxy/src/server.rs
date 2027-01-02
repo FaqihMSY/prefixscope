@@ -782,12 +782,8 @@ fn extract_session_id(headers: &HeaderMap, body: &Value) -> String {
         return scrub_secrets_in_text(sid.trim());
     }
 
-    if let Some(pck) = body.get("prompt_cache_key").and_then(Value::as_str)
-        && !pck.trim().is_empty()
-    {
-        return scrub_secrets_in_text(pck.trim());
-    }
-
+    // Do not fall back to `prompt_cache_key`: rotating keys must stay in one session so PS013
+    // can detect them, and raw routing keys must never be copied into `session_id` / `--hash-only` traces.
     "default".to_string()
 }
 

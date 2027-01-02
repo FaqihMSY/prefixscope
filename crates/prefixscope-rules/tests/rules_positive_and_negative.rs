@@ -1362,8 +1362,20 @@ fn ps011_hardening_skips_unknown_placeholder_actual_cache_hit_and_names_models()
         .find(|f| f.rule_code == "PS011")
         .expect("PS011 finding");
     assert_finding_complete(f);
+    assert_eq!(f.json_path, "$.model");
     assert!(f.explanation.contains("claude-sonnet-4-5"));
     assert!(f.explanation.contains("claude-haiku-4-5"));
+
+    // Dirty model name containing an embedded secret token must be scrubbed in explanation.
+    let mut dirty_req = req0.clone();
+    dirty_req["model"] = json!("custom-model?api_key=sk-proj-secret1234567890");
+    let dirty_findings = eval_pair(&AnthropicProvider, &req0, &dirty_req, 1);
+    let dirty_f = dirty_findings
+        .iter()
+        .find(|f| f.rule_code == "PS011")
+        .expect("dirty model PS011");
+    assert!(!dirty_f.explanation.contains("sk-proj-secret1234567890"));
+    assert!(dirty_f.explanation.contains("[REDACTED]"));
 
     // Missing/unknown model placeholder must not fire false PS011.
     let mut unknown_req = req0.clone();
@@ -1431,6 +1443,7 @@ fn ps012_hardening_supports_gemini_parts_anthropic_blocks_crlf_uuid_list_and_has
         .find(|f| f.rule_code == "PS012")
         .expect("Gemini PS012");
     assert_finding_complete(ps12);
+    assert_eq!(ps12.json_path, "$.systemInstruction.parts[0].text");
     assert!(ps12.estimated_wasted_tokens > 0);
     assert!(!has_code(&gf, "PS004"));
 
@@ -1443,7 +1456,11 @@ fn ps012_hardening_supports_gemini_parts_anthropic_blocks_crlf_uuid_list_and_has
     let mut a1 = a0.clone();
     a1["system"][0]["text"] = json!("beta\r\nalpha");
     let af = eval_pair(&AnthropicProvider, &a0, &a1, 1);
-    assert!(has_code(&af, "PS012"), "{af:?}");
+    let af_ps12 = af
+        .iter()
+        .find(|f| f.rule_code == "PS012")
+        .expect("Anthropic CRLF PS012");
+    assert_eq!(af_ps12.json_path, "$.system[0].text");
     assert!(!has_code(&af, "PS004"));
 
     // Line-ending-only change in same order is NOT a permutation (remains PS004, not PS012).
@@ -1528,6 +1545,13 @@ fn ps013_hardening_handles_hash_only_whitespace_and_model_switch() {
         }),
         "PS013"
     ));
+
+    // Trailing whitespace difference on identical model still fires PS013 (trimmed parity with PS011).
+    let mut ws_m1 = r1.clone();
+    ws_m1["model"] = json!("gpt-4o ");
+    let wsf = eval_pair(&OpenAiProvider, &r0, &ws_m1, 1);
+    assert!(has_code(&wsf, "PS013"));
+    assert!(!has_code(&wsf, "PS011"));
 
     // When model also changes, PS011 reports the model switch and PS013 stays suppressed.
     let mut m1 = r1.clone();
