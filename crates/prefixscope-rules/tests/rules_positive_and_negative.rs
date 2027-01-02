@@ -1,7 +1,8 @@
 use chrono::{DateTime, Duration};
-use prefixscope_core::{PrefixDiffEngine, PricingTable, RuleFinding};
+use prefixscope_core::{CacheUsage, PrefixDiffEngine, PricingTable, RuleFinding};
 use prefixscope_providers::{
-    AnthropicProvider, OpenAiProvider, ProviderSpec, VllmProvider, build_normalized_turn,
+    AnthropicProvider, GeminiProvider, OpenAiProvider, ProviderSpec, VllmProvider,
+    build_normalized_turn,
 };
 use prefixscope_rules::{RuleRegistry, TurnDiffContext};
 use serde_json::{Value, json};
@@ -1348,4 +1349,190 @@ fn ps013_detects_rotating_self_hosted_salt() {
     );
     assert!(!has_code(&eval_pair(&vllm, &a, &a, 1), "PS013"));
     assert!(!has_code(&eval_pair(&OpenAiProvider, &a, &b, 1), "PS013"));
+}
+
+#[test]
+fn ps011_hardening_skips_unknown_placeholder_actual_cache_hit_and_names_models() {
+    let req0 = json!({"model":"claude-sonnet-4-5","system":large_stable_system(),"messages":[{"role":"user","content":"hi"}]});
+    let mut req1 = req0.clone();
+    req1["model"] = json!("claude-haiku-4-5");
+    let findings = eval_pair(&AnthropicProvider, &req0, &req1, 1);
+    let f = findings
+        .iter()
+        .find(|f| f.rule_code == "PS011")
+        .expect("PS011 finding");
+    assert_finding_complete(f);
+    assert!(f.explanation.contains("claude-sonnet-4-5"));
+    assert!(f.explanation.contains("claude-haiku-4-5"));
+
+    // Missing/unknown model placeholder must not fire false PS011.
+    let mut unknown_req = req0.clone();
+    unknown_req["model"] = json!("unknown");
+    assert!(!has_code(
+        &eval_pair(&AnthropicProvider, &unknown_req, &req1, 1),
+        "PS011"
+    ));
+    assert!(!has_code(
+        &eval_pair(&AnthropicProvider, &req0, &unknown_req, 1),
+        "PS011"
+    ));
+
+    // Proven actual cache hit on alias resolution suppresses warning.
+    let t0 = build_normalized_turn(
+        &AnthropicProvider,
+        0,
+        "alias-sess",
+        ts(0),
+        &req0,
+        None,
+        true,
+    );
+    let usage_hit = CacheUsage {
+        total_input_tokens: 2000,
+        cache_read_tokens: 1500,
+        cache_write_tokens: 0,
+        output_tokens: 20,
+    };
+    let mut t1 = build_normalized_turn(
+        &AnthropicProvider,
+        1,
+        "alias-sess",
+        ts(5),
+        &req1,
+        None,
+        true,
+    );
+    t1.usage = Some(usage_hit);
+    let align = AnthropicProvider.block_alignment(&t1.model);
+    let pricing = PricingTable::builtin().lookup("anthropic", &t1.model);
+    let diff = PrefixDiffEngine::compare_turns(Some(&t0), &t1, &align, &pricing);
+    let hit_findings = RuleRegistry::default_registry().evaluate(&TurnDiffContext {
+        prev_turn: Some(&t0),
+        curr_turn: &t1,
+        diff: &diff,
+        alignment: &align,
+    });
+    assert!(!has_code(&hit_findings, "PS011"));
+}
+
+#[test]
+fn ps012_hardening_supports_gemini_parts_anthropic_blocks_crlf_uuid_list_and_hash_only() {
+    // 1. Gemini systemInstruction.parts permutation
+    let g0 = json!({
+        "model": "gemini-2.5-flash",
+        "systemInstruction": {"parts": [{"text": "Resources:\n- file_a.rs\n- file_b.rs"}]},
+        "contents": [{"role": "user", "parts": [{"text": "hi"}]}]
+    });
+    let mut g1 = g0.clone();
+    g1["systemInstruction"]["parts"][0]["text"] = json!("Resources:\n- file_b.rs\n- file_a.rs");
+    let gf = eval_pair(&GeminiProvider, &g0, &g1, 1);
+    let ps12 = gf
+        .iter()
+        .find(|f| f.rule_code == "PS012")
+        .expect("Gemini PS012");
+    assert_finding_complete(ps12);
+    assert!(ps12.estimated_wasted_tokens > 0);
+    assert!(!has_code(&gf, "PS004"));
+
+    // 2. Anthropic system block array + CRLF permutation
+    let a0 = json!({
+        "model": "claude-sonnet-4-5",
+        "system": [{"type": "text", "text": "alpha\r\nbeta"}],
+        "messages": [{"role": "user", "content": "hi"}]
+    });
+    let mut a1 = a0.clone();
+    a1["system"][0]["text"] = json!("beta\r\nalpha");
+    let af = eval_pair(&AnthropicProvider, &a0, &a1, 1);
+    assert!(has_code(&af, "PS012"), "{af:?}");
+    assert!(!has_code(&af, "PS004"));
+
+    // Line-ending-only change in same order is NOT a permutation (remains PS004, not PS012).
+    let mut crlf_only = a0.clone();
+    crlf_only["system"][0]["text"] = json!("alpha\nbeta");
+    assert!(!has_code(
+        &eval_pair(&AnthropicProvider, &a0, &crlf_only, 1),
+        "PS012"
+    ));
+
+    // 3. Permuted lines containing UUIDs fire PS012 only (no PS001 or PS004 double-fire).
+    let u0 = json!({
+        "model": "claude-sonnet-4-5",
+        "system": "mcp://550e8400-e29b-41d4-a716-446655440000\nmcp://6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+        "messages": [{"role": "user", "content": "hi"}]
+    });
+    let mut u1 = u0.clone();
+    u1["system"] = json!(
+        "mcp://6ba7b810-9dad-11d1-80b4-00c04fd430c8\nmcp://550e8400-e29b-41d4-a716-446655440000"
+    );
+    let uf = eval_pair(&AnthropicProvider, &u0, &u1, 1);
+    assert!(has_code(&uf, "PS012"), "{uf:?}");
+    assert!(
+        !has_code(&uf, "PS001"),
+        "must not double-fire PS001: {uf:?}"
+    );
+    assert!(
+        !has_code(&uf, "PS004"),
+        "must not double-fire PS004: {uf:?}"
+    );
+
+    // 4. Hash-only mode (Value::Null) never panics or false-fires PS012.
+    let mut h0 = build_normalized_turn(&AnthropicProvider, 0, "h", ts(0), &a0, None, false);
+    let mut h1 = build_normalized_turn(&AnthropicProvider, 1, "h", ts(1), &a1, None, false);
+    for seg in &mut h0.segments {
+        seg.value = Value::Null;
+        seg.canonical_bytes.clear();
+    }
+    for seg in &mut h1.segments {
+        seg.value = Value::Null;
+        seg.canonical_bytes.clear();
+    }
+    let align = AnthropicProvider.block_alignment(&h1.model);
+    let pricing = PricingTable::builtin().lookup("anthropic", &h1.model);
+    let diff = PrefixDiffEngine::compare_turns(Some(&h0), &h1, &align, &pricing);
+    let hf = RuleRegistry::default_registry().evaluate(&TurnDiffContext {
+        prev_turn: Some(&h0),
+        curr_turn: &h1,
+        diff: &diff,
+        alignment: &align,
+    });
+    assert!(!has_code(&hf, "PS012"));
+}
+
+#[test]
+fn ps013_hardening_handles_hash_only_whitespace_and_model_switch() {
+    let a = json!({
+        "model": "gpt-4o",
+        "prompt_cache_key": "   ",
+        "messages": [{"role": "system", "content": large_stable_system()}]
+    });
+    let mut b = a.clone();
+    b["prompt_cache_key"] = json!("stable-key");
+    assert!(!has_code(&eval_pair(&OpenAiProvider, &a, &b, 1), "PS013"));
+
+    // Hash-only (`include_raw_request = false`) safely returns no PS013.
+    let mut r0 = a.clone();
+    r0["prompt_cache_key"] = json!("key-1");
+    let mut r1 = a.clone();
+    r1["prompt_cache_key"] = json!("key-2");
+    let t0 = build_normalized_turn(&OpenAiProvider, 0, "hash-only", ts(0), &r0, None, false);
+    let t1 = build_normalized_turn(&OpenAiProvider, 1, "hash-only", ts(1), &r1, None, false);
+    let align = OpenAiProvider.block_alignment(&t1.model);
+    let pricing = PricingTable::builtin().lookup("openai", &t1.model);
+    let diff = PrefixDiffEngine::compare_turns(Some(&t0), &t1, &align, &pricing);
+    assert!(!has_code(
+        &RuleRegistry::default_registry().evaluate(&TurnDiffContext {
+            prev_turn: Some(&t0),
+            curr_turn: &t1,
+            diff: &diff,
+            alignment: &align,
+        }),
+        "PS013"
+    ));
+
+    // When model also changes, PS011 reports the model switch and PS013 stays suppressed.
+    let mut m1 = r1.clone();
+    m1["model"] = json!("gpt-4o-mini");
+    let mf = eval_pair(&OpenAiProvider, &r0, &m1, 1);
+    assert!(has_code(&mf, "PS011"));
+    assert!(!has_code(&mf, "PS013"));
 }

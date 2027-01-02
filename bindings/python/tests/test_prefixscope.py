@@ -652,7 +652,27 @@ def test_h3_l1_provider_and_rule_validation_parity_across_backends() -> None:
     codex = FIXTURES_DIR / "codex_sample.jsonl"
 
     rules = prefixscope.valid_rule_codes()
-    assert {"PS001", "PS002", "PS003", "PS004", "PS005", "PS006", "PS007", "PS008"}.issubset(set(rules))
+    assert {
+        "PS001",
+        "PS002",
+        "PS003",
+        "PS004",
+        "PS005",
+        "PS006",
+        "PS007",
+        "PS008",
+        "PS011",
+        "PS012",
+        "PS013",
+    }.issubset(set(rules))
+    assert (
+        prefixscope.gate(
+            FIXTURES_DIR / "healthy_anthropic.jsonl",
+            min_hit_rate=0.90,
+            fail_on=["PS011", "PS012", "PS013"],
+        ).passed
+        is True
+    )
     providers = prefixscope.valid_providers()
     assert {"auto", "anthropic", "openai", "gemini", "vllm", "sglang"}.issubset(set(providers))
 

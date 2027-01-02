@@ -9,15 +9,19 @@ impl CacheRule for Ps013VolatileCacheKey {
     fn code(&self) -> &'static str {
         "PS013"
     }
+
     fn name(&self) -> &'static str {
         "volatile-cache-routing-key"
     }
+
     fn severity(&self) -> Severity {
         Severity::Error
     }
+
     fn description(&self) -> &'static str {
         "Cache routing key or salt rotates across consecutive requests"
     }
+
     fn check(&self, ctx: &TurnDiffContext<'_>) -> Option<RuleFinding> {
         let prev = ctx.prev_turn?;
         let curr = ctx.curr_turn;
@@ -34,13 +38,17 @@ impl CacheRule for Ps013VolatileCacheKey {
         };
         let old = prev.raw_request.as_ref()?.get(field)?.as_str()?;
         let new = curr.raw_request.as_ref()?.get(field)?.as_str()?;
-        if old.is_empty() || new.is_empty() || old == new {
+        if old.trim().is_empty() || new.trim().is_empty() || old == new {
             return None;
         }
         Some(RuleFinding {
-            rule_code: self.code().into(), rule_name: self.name().into(), severity: self.severity(),
+            rule_code: self.code().into(),
+            rule_name: self.name().into(),
+            severity: self.severity(),
             json_path: format!("$.{field}"),
-            explanation: format!("The {field} changed between consecutive requests; a rotating request identifier or salt can prevent reuse of an otherwise stable prefix."),
+            explanation: format!(
+                "The {field} changed between consecutive requests; a rotating request identifier or salt can prevent reuse of an otherwise stable prefix."
+            ),
             remediation: "Use a stable session or routing key rather than a per-request nonce. Preserve any intentional tenant isolation.".into(),
             estimated_wasted_tokens: ctx.diff.matched_prefix_tokens,
         })

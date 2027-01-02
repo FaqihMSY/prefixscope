@@ -9,15 +9,19 @@ impl CacheRule for Ps012UnsortedListInSystem {
     fn code(&self) -> &'static str {
         "PS012"
     }
+
     fn name(&self) -> &'static str {
         "unsorted-system-list"
     }
+
     fn severity(&self) -> Severity {
         Severity::Error
     }
+
     fn description(&self) -> &'static str {
         "Identical system prompt lines are serialized in a different order"
     }
+
     fn check(&self, ctx: &TurnDiffContext<'_>) -> Option<RuleFinding> {
         let prev = ctx.prev_turn?;
         let div = ctx.diff.divergence.as_ref()?;
@@ -32,11 +36,13 @@ impl CacheRule for Ps012UnsortedListInSystem {
             return None;
         }
         Some(RuleFinding {
-            rule_code:self.code().into(),rule_name:self.name().into(),severity:self.severity(),
-            json_path:div.json_path.clone(),
-            explanation:"System prompt lines contain identical items in a different order, shifting the cache prefix.".into(),
-            remediation:"Sort unordered resource and file listings deterministically before serializing the system prompt.".into(),
-            estimated_wasted_tokens:crate::effective_wasted_tokens(ctx),
+            rule_code: self.code().into(),
+            rule_name: self.name().into(),
+            severity: self.severity(),
+            json_path: div.json_path.clone(),
+            explanation: "System prompt lines contain identical items in a different order, shifting the cache prefix.".into(),
+            remediation: "Sort unordered resource and file listings deterministically before serializing the system prompt.".into(),
+            estimated_wasted_tokens: crate::effective_wasted_tokens(ctx),
         })
     }
 }
@@ -51,12 +57,18 @@ pub(crate) fn is_line_permutation(before: &serde_json::Value, after: &serde_json
     match (before, after) {
         (Value::String(a), Value::String(b)) => {
             // Keep whitespace and duplicate items significant; do not conflate trailing newlines.
-            let mut left: Vec<_> = a.split('\n').collect();
-            let mut right: Vec<_> = b.split('\n').collect();
-            if left.len() < 2 || left.len() != right.len() {
+            if a.ends_with('\n') != b.ends_with('\n') {
                 return false;
             }
-            if a.ends_with('\n') != b.ends_with('\n') {
+            let mut left: Vec<_> = a
+                .split('\n')
+                .map(|line| line.strip_suffix('\r').unwrap_or(line))
+                .collect();
+            let mut right: Vec<_> = b
+                .split('\n')
+                .map(|line| line.strip_suffix('\r').unwrap_or(line))
+                .collect();
+            if left.len() < 2 || left.len() != right.len() || left == right {
                 return false;
             }
             left.sort_unstable();
@@ -71,7 +83,8 @@ pub(crate) fn is_line_permutation(before: &serde_json::Value, after: &serde_json
             a.iter().zip(b).all(|((k, x), (l, y))| {
                 k == l
                     && (x == y
-                        || (matches!(k.as_str(), "text" | "content") && is_line_permutation(x, y)))
+                        || (matches!(k.as_str(), "text" | "content" | "parts")
+                            && is_line_permutation(x, y)))
             })
         }
         _ => false,

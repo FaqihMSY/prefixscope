@@ -1,4 +1,4 @@
-use prefixscope_core::{RuleFinding, Severity};
+use prefixscope_core::{RuleFinding, SegmentKind, Severity};
 
 use crate::{CacheRule, TurnDiffContext, effective_wasted_tokens, find_volatile_matches};
 
@@ -24,8 +24,19 @@ impl CacheRule for Ps001VolatileTimestamp {
     }
 
     fn check(&self, ctx: &TurnDiffContext<'_>) -> Option<RuleFinding> {
-        let _prev = ctx.prev_turn?;
+        let prev = ctx.prev_turn?;
         let div = ctx.diff.divergence.as_ref()?;
+
+        if div.segment_kind == SegmentKind::System
+            && let (Some(p), Some(c)) = (
+                prev.segment(SegmentKind::System),
+                ctx.curr_turn.segment(SegmentKind::System),
+            )
+            && crate::ps012_unsorted_list_in_system::is_line_permutation(&p.value, &c.value)
+        {
+            // Pure line permutation of static system items (even containing UUIDs/dates) belongs solely to PS012.
+            return None;
+        }
 
         let diff_pos = first_diff_byte(&div.before_snippet, &div.after_snippet);
         let before_matches = find_volatile_matches(&div.before_snippet);
