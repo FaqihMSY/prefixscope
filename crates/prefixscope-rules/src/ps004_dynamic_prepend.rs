@@ -40,6 +40,12 @@ impl CacheRule for Ps004DynamicPrepend {
             return None;
         }
 
+        if let (Some(p), Some(c)) = (prev_sys, curr_sys)
+            && crate::ps012_unsorted_list_in_system::is_line_permutation(&p.value, &c.value)
+        {
+            return None;
+        }
+
         let mutation_kind = match (prev_sys, curr_sys) {
             (Some(p), Some(c)) => {
                 let p_text = extract_system_text(&p.value);

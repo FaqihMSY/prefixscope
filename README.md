@@ -10,7 +10,7 @@
 
 Multi-turn coding and MCP agents spend **80–95%** of their input tokens on repeated prompt prefixes (`tools`, `system`, and prior `messages`). One unstable byte early in the prefix — a wall-clock timestamp in `system`, non-deterministic JSON key order from an MCP server in `tools`, or an in-place edit to an earlier `tool_result` — silently invalidates downstream KV-cache blocks, multiplying API spend 2×–5× and degrading time-to-first-token (TTFT).
 
-`prefixscope` is a local-first **Rust CLI + PyO3 `pytest` plugin + GitHub Action** that pinpoints the exact **byte offset**, **token offset**, **JSON path**, and **root-cause rule (`PS001`–`PS008`, `PS011`)** breaking your prompt cache — and blocks cache-busting PRs in CI before they ship.
+`prefixscope` is a local-first **Rust CLI + PyO3 `pytest` plugin + GitHub Action** that pinpoints the exact **byte offset**, **token offset**, **JSON path**, and **root-cause rule (`PS001`–`PS008`, `PS011`–`PS012`)** breaking your prompt cache — and blocks cache-busting PRs in CI before they ship.
 
 - **100% local-first, zero telemetry:** never sends prompts to any third-party service.
 - **Zero `unsafe` in Rust workspace** (`unsafe_code = "forbid"`).
@@ -94,7 +94,7 @@ def test_agent_keeps_kv_cache(prefixscope_capture):
 
 ---
 
-## Detection Rules (`PS001`–`PS008`, `PS011`)
+## Detection Rules (`PS001`–`PS008`, `PS011`–`PS012`)
 
 Every finding reports the exact diverging `json_path`, token offset, estimated wasted tokens, and concrete fix:
 
@@ -109,6 +109,7 @@ Every finding reports the exact diverging `json_path`, token offset, estimated w
 | `PS007` | `cache-breakpoint-misaligned` | Warning | Explicit `cache_control` breakpoint placed below model minimum tokens (1,024 / 2,048 / 4,096) or exceeding maximum breakpoint count (4 on Anthropic). |
 | `PS008` | `destructive-history-compaction` | Error | Sliding-window eviction, head truncation, or summary overwrite destroying the start of conversation history instead of append-only handoff (works in `--hash-only`). |
 | `PS011` | `mid-session-model-switch` | Warning | Consecutive turns switch models within the same session. |
+| `PS012` | `unsorted-system-list` | Error | Identical system prompt lines are serialized in a different order. |
 
 ---
 
@@ -165,7 +166,7 @@ Measured live through `prefixscope proxy` against a wire-exact loopback mock Ant
 | Primary focus | Wire-level KV-cache debugger, flamegraph & CI gate | Basic prompt cache diff proxy | Passive JSONL trace viewer & loop detector | Static linter for `AGENTS.md` / `SKILL.md` | Prompt evaluation runner |
 | Provider KV block-boundary simulation (Anthropic / OpenAI / Gemini / vLLM) | Yes (4 providers) | Partial | No | No | No |
 | Exact first-divergence byte + token + JSON path | Yes | Basic diff | No | N/A | N/A |
-| Structured root-cause rule engine (`PS001`–`PS008`, `PS011`) | Yes | No | Loop rules only | Static lint rules | Eval assertions |
+| Structured root-cause rule engine (`PS001`–`PS008`, `PS011`–`PS012`) | Yes | No | Loop rules only | Static lint rules | Eval assertions |
 | Transparent SSE proxy + `--stabilize` + `--hash-only` | Yes (`<0.1 ms` proc p95) | Proxy only | No | No | No |
 | Native Python `PyO3` + `pytest` regression fixture | Yes | No | No | No | No |
 | Standalone zero-CDN HTML Flamegraph + SARIF 2.1.0 | Yes | No | TUI | SARIF | Report |

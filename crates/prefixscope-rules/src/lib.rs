@@ -7,6 +7,7 @@ pub mod ps006_ttl_expiry;
 pub mod ps007_breakpoint_misaligned;
 pub mod ps008_destructive_compaction;
 pub mod ps011_model_switch;
+pub mod ps012_unsorted_list_in_system;
 pub mod registry;
 
 use std::sync::OnceLock;
@@ -27,6 +28,7 @@ pub use ps006_ttl_expiry::Ps006TtlExpiry;
 pub use ps007_breakpoint_misaligned::Ps007BreakpointMisaligned;
 pub use ps008_destructive_compaction::Ps008DestructiveCompaction;
 pub use ps011_model_switch::Ps011ModelSwitch;
+pub use ps012_unsorted_list_in_system::Ps012UnsortedListInSystem;
 pub use registry::RuleRegistry;
 
 /// Context passed into every `CacheRule` for classifying cache misses or misconfigurations.

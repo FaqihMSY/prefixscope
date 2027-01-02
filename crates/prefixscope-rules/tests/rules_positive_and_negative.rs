@@ -1285,3 +1285,31 @@ fn ps011_skips_different_sessions() {
         "PS011"
     ));
 }
+
+#[test]
+fn ps012_reports_only_permutations() {
+    let a = json!({"model":"claude-sonnet-4-5","system":"Files:\n- a.rs\n- b.rs\n- b.rs","messages":[{"role":"user","content":"hi"}]});
+    let mut b = a.clone();
+    b["system"] = json!("Files:\n- b.rs\n- a.rs\n- b.rs");
+    let f = eval_pair(&AnthropicProvider, &a, &b, 1);
+    assert!(has_code(&f, "PS012"), "{f:?}");
+    assert!(!has_code(&f, "PS004"));
+    b["system"] = json!("Files:\n- b.rs\n- a.rs\n- a.rs");
+    let f = eval_pair(&AnthropicProvider, &a, &b, 1);
+    assert!(!has_code(&f, "PS012"));
+    assert!(has_code(&f, "PS004"));
+    assert!(!has_code(
+        &eval_pair(&AnthropicProvider, &a, &a, 1),
+        "PS012"
+    ));
+}
+
+#[test]
+fn ps012_detects_permutations_in_system_message_content() {
+    let a = json!({"model":"gpt-4o","messages":[{"role":"system","content":"mcp://a\nmcp://b"},{"role":"user","content":"hi"}]});
+    let mut b = a.clone();
+    b["messages"][0]["content"] = json!("mcp://b\nmcp://a");
+    let f = eval_pair(&OpenAiProvider, &a, &b, 1);
+    assert!(has_code(&f, "PS012"));
+    assert!(!has_code(&f, "PS004"));
+}
