@@ -195,6 +195,11 @@ fn rule_catalog_metadata(code: &str) -> (&'static str, &'static str, &'static st
             "Identical system prompt lines are serialized in a different order",
             "error",
         ),
+        "PS013" => (
+            "VolatileCacheKey",
+            "Cache routing key or salt rotates across consecutive requests",
+            "error",
+        ),
         _ => (
             "PrefixCacheRule",
             "Prompt KV-cache stability rule violation",

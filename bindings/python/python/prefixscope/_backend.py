@@ -36,6 +36,7 @@ _FALLBACK_RULE_CODES: tuple[str, ...] = (
     "PS008",
     "PS011",
     "PS012",
+    "PS013",
 )
 _FALLBACK_PROVIDERS: tuple[str, ...] = (
     "auto",

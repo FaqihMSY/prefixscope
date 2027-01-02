@@ -1313,3 +1313,39 @@ fn ps012_detects_permutations_in_system_message_content() {
     assert!(has_code(&f, "PS012"));
     assert!(!has_code(&f, "PS004"));
 }
+
+#[test]
+fn ps013_detects_rotating_openai_key_without_exposing_values() {
+    let a = json!({"model":"gpt-4o","prompt_cache_key":"550e8400-e29b-41d4-a716-446655440000","messages":[{"role":"system","content":large_stable_system()}]});
+    let mut b = a.clone();
+    b["prompt_cache_key"] = json!("550e8400-e29b-41d4-a716-446655440001");
+    let findings = eval_pair(&OpenAiProvider, &a, &b, 1);
+    let f = findings
+        .iter()
+        .find(|f| f.rule_code == "PS013")
+        .expect("rotating key");
+    assert_eq!(f.json_path, "$.prompt_cache_key");
+    assert!(f.estimated_wasted_tokens > 0);
+    assert!(!f.explanation.contains("550e8400"));
+    assert!(!has_code(&eval_pair(&OpenAiProvider, &a, &a, 1), "PS013"));
+    b.as_object_mut().unwrap().remove("prompt_cache_key");
+    assert!(!has_code(&eval_pair(&OpenAiProvider, &a, &b, 1), "PS013"));
+}
+
+#[test]
+fn ps013_detects_rotating_self_hosted_salt() {
+    let a = json!({"model":"local-model","cache_salt":"nonce-a","messages":[{"role":"system","content":large_stable_system()}]});
+    let mut b = a.clone();
+    b["cache_salt"] = json!("nonce-b");
+    let vllm = VllmProvider::default();
+    let f = eval_pair(&vllm, &a, &b, 1);
+    assert_eq!(
+        f.iter()
+            .find(|f| f.rule_code == "PS013")
+            .expect("salt")
+            .json_path,
+        "$.cache_salt"
+    );
+    assert!(!has_code(&eval_pair(&vllm, &a, &a, 1), "PS013"));
+    assert!(!has_code(&eval_pair(&OpenAiProvider, &a, &b, 1), "PS013"));
+}
