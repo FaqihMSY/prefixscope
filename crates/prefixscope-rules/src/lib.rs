@@ -6,6 +6,7 @@ pub mod ps005_history_mutation;
 pub mod ps006_ttl_expiry;
 pub mod ps007_breakpoint_misaligned;
 pub mod ps008_destructive_compaction;
+pub mod ps011_model_switch;
 pub mod registry;
 
 use std::sync::OnceLock;
@@ -25,6 +26,7 @@ pub use ps005_history_mutation::Ps005HistoryMutation;
 pub use ps006_ttl_expiry::Ps006TtlExpiry;
 pub use ps007_breakpoint_misaligned::Ps007BreakpointMisaligned;
 pub use ps008_destructive_compaction::Ps008DestructiveCompaction;
+pub use ps011_model_switch::Ps011ModelSwitch;
 pub use registry::RuleRegistry;
 
 /// Context passed into every `CacheRule` for classifying cache misses or misconfigurations.
@@ -36,7 +38,7 @@ pub struct TurnDiffContext<'a> {
     pub alignment: &'a BlockAlignment,
 }
 
-/// Pluggable root-cause detection rule (`PS001`..`PS008` and custom extensions).
+/// Pluggable root-cause detection rule (built-in and custom extensions).
 pub trait CacheRule: Send + Sync {
     /// Stable rule code (e.g. "PS001").
     fn code(&self) -> &'static str;

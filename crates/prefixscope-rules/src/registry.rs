@@ -3,10 +3,10 @@ use prefixscope_core::RuleFinding;
 use crate::{
     CacheRule, Ps001VolatileTimestamp, Ps002ToolOrder, Ps003MidSessionToolShift,
     Ps004DynamicPrepend, Ps005HistoryMutation, Ps006TtlExpiry, Ps007BreakpointMisaligned,
-    Ps008DestructiveCompaction, TurnDiffContext,
+    Ps008DestructiveCompaction, Ps011ModelSwitch, TurnDiffContext,
 };
 
-/// Registry that executes all configured `CacheRule`s (`PS001`..`PS008`) on a turn diff context.
+/// Registry that executes all configured `CacheRule`s on a turn diff context.
 pub struct RuleRegistry {
     rules: Vec<Box<dyn CacheRule>>,
 }
@@ -24,7 +24,7 @@ impl RuleRegistry {
         Self { rules: Vec::new() }
     }
 
-    /// Creates the built-in registry containing all 8 rules (`PS001`..`PS008`).
+    /// Creates the built-in registry containing all built-in rules.
     #[must_use]
     pub fn default_registry() -> Self {
         let mut reg = Self::empty();
@@ -36,6 +36,7 @@ impl RuleRegistry {
         reg.register(Box::new(Ps006TtlExpiry));
         reg.register(Box::new(Ps007BreakpointMisaligned));
         reg.register(Box::new(Ps008DestructiveCompaction));
+        reg.register(Box::new(Ps011ModelSwitch));
         reg
     }
 

@@ -842,12 +842,25 @@ fn regression_offline_loader_evaluates_rules_unconditionally_on_intact_prefix_tu
         custom_sessions[0].turns[1].findings
     );
 
-    // 2. Default built-in rules (PS001..PS008) must emit 0 false positives on intact turns.
-    let default_sessions = analyze_turns(vec![turn0, turn1], None);
+    // 2. Default built-in rules must fire PS011 on the intact-prefix model switch,
+    //    and emit 0 false positives on an intact same-model turn pair.
+    let switch_sessions = analyze_turns(vec![turn0.clone(), turn1.clone()], None);
+    assert_eq!(switch_sessions.len(), 1);
+    assert_eq!(
+        switch_sessions[0].findings_by_code.get("PS011"),
+        Some(&1),
+        "PS011 must fire on intact-prefix model switch in offline loader: {:?}",
+        switch_sessions[0].findings_by_code
+    );
+    assert_eq!(switch_sessions[0].findings_by_code.len(), 1);
+
+    let mut same_model_turn1 = turn1;
+    same_model_turn1.model = "gpt-4o".to_string();
+    let default_sessions = analyze_turns(vec![turn0, same_model_turn1], None);
     assert_eq!(default_sessions.len(), 1);
     assert!(
         default_sessions[0].findings_by_code.is_empty(),
-        "default built-in rules must not emit false positives on intact turns: {:?}",
+        "default built-in rules must not emit false positives on intact same-model turns: {:?}",
         default_sessions[0].findings_by_code
     );
 }

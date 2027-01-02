@@ -1239,3 +1239,49 @@ fn regression_l4_ps008_detects_compaction_preserving_message_zero() {
     );
     assert!(!has_code(&findings, "PS005"));
 }
+
+#[test]
+fn ps011_detects_model_switch_on_unchanged_prefix() {
+    let req = json!({"model":"claude-sonnet-4-5","system":large_stable_system(),"messages":[{"role":"user","content":"hi"}]});
+    let mut next = req.clone();
+    next["model"] = json!("claude-haiku-4-5");
+    let findings = eval_pair(&AnthropicProvider, &req, &next, 1);
+    let f = findings
+        .iter()
+        .find(|f| f.rule_code == "PS011")
+        .expect("model switch");
+    assert_eq!(f.json_path, "$.model");
+    assert!(f.estimated_wasted_tokens > 0);
+    assert!(has_code(
+        &eval_pair(&AnthropicProvider, &next, &req, 1),
+        "PS011"
+    ));
+    assert!(!has_code(
+        &eval_pair(&AnthropicProvider, &req, &req, 1),
+        "PS011"
+    ));
+    assert!(!has_code(
+        &eval_single_turn(&AnthropicProvider, &next),
+        "PS011"
+    ));
+}
+
+#[test]
+fn ps011_skips_different_sessions() {
+    let a = json!({"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]});
+    let b = json!({"model":"gpt-4o-mini","messages":a["messages"]});
+    let t0 = build_normalized_turn(&OpenAiProvider, 0, "a", ts(0), &a, None, true);
+    let t1 = build_normalized_turn(&OpenAiProvider, 1, "b", ts(1), &b, None, true);
+    let align = OpenAiProvider.block_alignment(&t1.model);
+    let pricing = PricingTable::builtin().lookup("openai", &t1.model);
+    let diff = PrefixDiffEngine::compare_turns(Some(&t0), &t1, &align, &pricing);
+    assert!(!has_code(
+        &RuleRegistry::default_registry().evaluate(&TurnDiffContext {
+            prev_turn: Some(&t0),
+            curr_turn: &t1,
+            diff: &diff,
+            alignment: &align
+        }),
+        "PS011"
+    ));
+}
